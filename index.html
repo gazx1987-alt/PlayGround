@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Night Shift: Free Roam</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#05070a;font-family:Arial,sans-serif;touch-action:none}canvas{display:block;width:100%;height:100%}
+#menu,#win,#lose{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#eee;background:radial-gradient(circle,#17202a 0%,#090c10 55%,#020303 100%);z-index:20}.hidden{display:none!important}
+#menu h1,#win h1,#lose h1{font-size:clamp(38px,8vw,84px);letter-spacing:7px;margin:0;text-shadow:0 0 20px #d22}.eyebrow{color:#b6c0c9;letter-spacing:5px;margin-bottom:12px}.desc{max-width:520px;color:#abb4bc;line-height:1.6;margin:18px}.button{border:1px solid #bd3131;background:#9d1d1d;color:white;padding:14px 28px;font-weight:bold;letter-spacing:2px;margin:8px;cursor:pointer}.button:hover{background:#ca2b2b}
+#hud{position:absolute;inset:0;pointer-events:none;color:white;z-index:5;text-shadow:2px 2px 2px #000}#top{display:flex;justify-content:space-between;padding:18px 22px}.panel{background:#080b0dbb;border-left:3px solid #a22;padding:8px 12px}.bar{width:160px;height:8px;background:#333;margin-top:6px}.fill{height:100%;width:100%;background:#aee1b3;transition:.3s}#objective{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);padding:10px 16px;background:#080b0dc9;border:1px solid #555;text-align:center}#cross{position:absolute;left:50%;top:50%;width:5px;height:5px;border:1px solid #fff;opacity:.7}
+#mobile{position:absolute;inset:0;display:none;pointer-events:none;z-index:8}#stick{position:absolute;width:120px;height:120px;left:22px;bottom:22px;border:2px solid #ffffff55;border-radius:50%;pointer-events:auto}#knob{position:absolute;width:52px;height:52px;left:34px;top:34px;border-radius:50%;background:#ffffff38;border:1px solid #fff}
+#flash{position:absolute;right:22px;bottom:32px;width:82px;height:82px;border:2px solid #ffffff55;border-radius:50%;pointer-events:auto;color:#fff;background:#ffffff12;font-weight:bold}.flash-on{background:#ffffb055!important;box-shadow:0 0 40px #fff}
+#jumpscare{position:absolute;inset:0;display:none;align-items:center;justify-content:center;z-index:30;background:#c5d0cb;color:#111;font-size:70px;font-weight:bold;text-shadow:4px 4px #fff}
+@media(pointer:coarse){#mobile{display:block}}
+</style>
+</head><body>
+<div id="menu"><div class="eyebrow">NIGHT SHIFT</div><h1>FREE ROAM</h1><p class="desc">Pulang sebelum pukul 6. Cari 3 panel daya, aktifkan satu per satu, dan hindari <b>The Hollow</b> yang berpatroli di restoran.</p><button class="button" id="start">MULAI SHIFT</button><p style="color:#777;font-size:12px">WASD / panah untuk bergerak • Mouse untuk melihat • SHIFT untuk berlari • F untuk senter</p></div>
+<div id="hud" class="hidden"><div id="top"><div class="panel">SHIFT <span id="clock">12:00 AM</span></div><div class="panel">DAYA<div class="bar"><div class="fill" id="power"></div></div></div></div><div id="objective">Cari 3 panel listrik</div><div id="cross"></div></div>
+<div id="win" class="hidden"><h1>SHIFT SELESAI</h1><p>Semua daya pulih. Anda selamat.</p><button class="button" onclick="location.reload()">MAIN LAGI</button></div>
+<div id="lose" class="hidden"><h1>TERJEMAH</h1><p>The Hollow menemukan Anda.</p><button class="button" onclick="location.reload()">COBA LAGI</button></div>
+<div id="jumpscare" class="hidden">THE HOLLOW</div>
+<div id="mobile"><div id="stick"><div id="knob"></div></div><button id="flash">SENTER</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=s=>document.querySelector(s),hud=$('#hud'),menu=$('#menu');let scene,camera,renderer,game=false,flash=false,won=false,power=100,elapsed=0,panels=[],keys={},yaw=0,pitch=0,joystick={x:0,y:0};
+let player={x:0,z:14,speed:0.07};const monsters=[];
+function init(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0x020406);scene.fog=new THREE.FogExp2(0x020406,.026);
+ camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,100);camera.position.set(0,1.7,14);
+ renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(renderer.domElement);
+ const amb=new THREE.AmbientLight(0x17202a,.55);scene.add(amb);
+ const room=new THREE.Mesh(new THREE.BoxGeometry(42,8,34),new THREE.MeshStandardMaterial({color:0x11151a,roughness:.9,side:THREE.BackSide}));scene.add(room);
+ const floor=new THREE.Mesh(new THREE.PlaneGeometry(42,34),new THREE.MeshStandardMaterial({color:0x25282a,roughness:.85}));floor.rotation.x=-Math.PI/2;scene.add(floor);
+ // walls/columns
+a=(color=0x20272b)=>new THREE.MeshStandardMaterial({color,roughness:.8});
+ for(let x=-18;x<=18;x+=6){let w=new THREE.Mesh(new THREE.BoxGeometry(.35,4,.35),a(0x42494b));w.position.set(x,2,0);scene.add(w)}
+ function wallBox(x,z,w,d,h=3){let m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),a(0x242d32));m.position.set(x,h/2,z);scene.add(m);return m}
+ wallBox(-10,-7,12,.5);wallBox(8,-7,14,.5);wallBox(-14,5,.5,10);wallBox(14,5,.5,10);
+ // stage
+ wallBox(0,-13,15,.7,5);for(let i=-5;i<=5;i+=5){let curtain=new THREE.Mesh(new THREE.BoxGeometry(.08,4,3),a(0x541c21));curtain.position.set(i,2,-11.8);scene.add(curtain)}
+ // tables
+ for(let x=-11;x<=10;x+=7)for(let z=[1,7].includes(x)?[0,8]:[3,10]){let t=new THREE.Mesh(new THREE.CylinderGeometry(1.8,.1,.25,20),a(0x4b4438));t.position.set(x,t?10:10,0);}
+ // proper tables
+ for(let i=0;i<8;i++){let x=-12+(i%4)*8,z=2+Math.floor(i/4)*8;let t=new THREE.Mesh(new THREE.CylinderGeometry(1.7,1.7,.18,20),a(0x4b4438));t.position.set(x,.09,z);scene.add(t);let leg=new THREE.Mesh(new THREE.CylinderGeometry(.12,.12,.8,10),a(0x282a29));leg.position.set(x,.5,z);scene.add(leg)}
+ // props and lights
+ for(let i=0;i<14;i++){let b=new THREE.Mesh(new THREE.BoxGeometry(.35+Math.random(),.25,.35),a(0x775b42));b.position.set((Math.random()-.5)*34,.15,(Math.random()-.5)*26);b.rotation.y=Math.random()*6;scene.add(b)}
+ for(let x=-16;x<=16;x+=8){let l=new THREE.PointLight(0xbad8dc,1.1,10);l.position.set(x,5,-10);scene.add(l);let bulb=new THREE.Mesh(new THREE.SphereGeometry(.12),new THREE.MeshBasicMaterial({color:0xe1fff7}));bulb.position.copy(l.position);scene.add(bulb)}
+ // flashlight
+ window.spot=new THREE.SpotLight(0xffffff,flash?3:0,24,Math.PI/7,.5,1);window.spot.position.copy(camera.position);scene.add(window.spot);scene.add(window.spot.target);
+ // panel nodes
+ [[-19,-14],[19,-14],[0,12]].forEach((p,i)=>{let g=new THREE.Group();let base=new THREE.Mesh(new THREE.BoxGeometry(1.2,1.8,.25),a(0x263238));base.position.y=.9;let light=new THREE.Mesh(new THREE.SphereGeometry(.12),new THREE.MeshBasicMaterial({color:0xff3b24}));light.position.set(0,1.35,.18);g.add(base,light);g.position.set(p[0],0,p[1]);g.userData={i,light,active:false};scene.add(g);panels.push(g)});
+ // monster
+ for(let i=0;i<2;i++){let g=new THREE.Group();let body=new THREE.Mesh(new THREE.CylinderGeometry(.62,.75,1.8,10),a(0x6a604e));body.position.y=1.5;let head=new THREE.Mesh(new THREE.SphereGeometry(.75,12,8),a(0x88816c));head.position.y=2.85;let eye=new THREE.Mesh(new THREE.SphereGeometry(.09),new THREE.MeshBasicMaterial({color:0xff2010}));eye.position.set(.25,2.95,.7);g.add(body,head,eye);g.position.set(i?15:-15,.0,i?10:-11);g.userData={x:g.position.x,z:g.position.z,phase:i*Math.PI};scene.add(g);monsters.push(g)}
+ animate();
+}
+function a(c){return new THREE.MeshStandardMaterial({color:c,roughness:.8})}
+function start(){menu.classList.add('hidden');hud.classList.remove('hidden');game=true;init();}
+$('#start').onclick=start;
+addEventListener('keydown',e=>{keys[e.key.toLower?e.key.toLowerCase():e.key]=true;if(e.key.toLowerCase?.()=='f')toggleFlash()});addEventListener('keyup',e=>keys[e.key.toLower?e.key.toLowerCase():e.key]=false);
+addEventListener('mousemove',e=>{if(document.pointerLockElement===renderer?.domElement){yaw-=e.movementX*.002;pitch-=e.movementY*.002;pitch=Math.max(-1.2,Math.min(1.2,pitch))}});addEventListener('click',()=>{if(game&&renderer&&document.pointerLockElement!==renderer.domElement)renderer.domElement.requestPointerLock?.()});
+function toggleFlash(){flash=!flash;if(window.spot)window.spot.intensity=flash?3:0;$('#flash').classList.toggle('flash-on',flash)}$('#flash').onclick=e=>{e.stopPropagation();toggleFlash()};
+// mobile stick
+const stick=$('#stick'),knob=$('#knob');let active=false;stick.addEventListener('pointerdown',e=>{active=true;stick.setPointerCapture(e.pointerId)});stick.addEventListener('pointermove',e=>{if(!active)return;let r=stick.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.hypot(dx,dy)||1,max=38,sc=Math.min(max,len)/len;joystick.x=dx*sc/max;joystick.y=dy*sc/max;knob.style.transform=`translate(${dx*sc}px,${dy*sc}px)`});stick.addEventListener('pointerup',()=>{active=false;joystick.x=joystick.y=0;knob.style.transform=''});
+function animate(){requestAnimationFrame(animate);if(!game)return;elapsed+=1/60;
+ let forward=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)+(-joystick.y),side=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joystick.x,run=keys.shift?1.55:1;
+ let dx=(Math.sin(yaw)*forward+Math.cos(yaw)*side)*.055*run,dz=(Math.cos(yaw)*forward-Math.sin(yaw)*side)*.055*run;
+ let nx=player.x+dx,nz=player.z+dz;if(Math.abs(nx)<20.5&&Math.abs(nz)<16) {player.x=nx;player.z=nz} 
+ camera.position.set(player.x,1.7,player.z);camera.rotation.set(pitch,yaw,0,'YXZ');
+ if(window.spot){window.spot.position.copy(camera.position);let dir=new THREE.Vector3();camera.getWorldDirection(dir);window.spot.target.position.copy(camera.position).add(dir.multiplyScalar(8));}
+ power=Math.max(0,power-(flash?.018:.006));$('#power').style.width=power+'%' ; $('#power').style.background=power<30?'#b83c36':'#aee1b3';
+ panels.forEach(p=>{if(!p.userData.active&&p.position.distanceTo(camera.position)<2){p.userData.active=true;p.userData.light.material.color.setHex(0x66ff66);power=Math.min(100,power+20);}});
+ let activePanels=panels.filter(p=>p.userData.active).length;$('#objective').textContent=activePanels<3?`Panel aktif: ${activePanels}/3 — cari panel merah`:'Semua panel aktif — menuju pintu keluar';
+ if(activePanels===3&&camera.position.z>12&&Math.abs(camera.position.x)<3){won=true;hud.classList.add('hidden');$('#win').classList.remove('hidden')}
+ monsters.forEach((m,i)=>{let t=elapsed*(.18+i*.025)+m.userData.phase;m.position.x=Math.sin(t)*13+(i?4:-4);m.position.z=Math.cos(t*.7)*11+(i?-1:4);m.rotation.y=Math.atan2(camera.position.x-m.position.x,camera.position.z-m.position.z);if(m.position.distanceTo(camera.position)<1.45)jumpscare()});
+ let am=Math.floor((elapsed/4)%12),hour=12+am; if(hour>=24)hour-=12;$('#clock').textContent=(hour%12||12)+':'+String((elapsed/4*60%60)|0).padStart(2,'0')+' '+(elapsed<240?'AM':'AM');
+ renderer.render(scene,camera);
+}
+function jumpscare(){if(won)return;game=false;$('#jumpscare').classList.remove('hidden');$('#jumpscare').style.display='flex';setTimeout(()=>{$('#jumpscare').style.display='none';hud.classList.add('hidden');$('#lose').classList.remove('hidden')},900)}
+</script></body></html>
